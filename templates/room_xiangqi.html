@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <title>Cờ tướng — Phòng {{ room_id }}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+  <style>
+    .layout { display:flex; gap:24px; align-items:flex-start; }
+    .chat-column { width: 320px; }
+    #chat-box { height: 420px; overflow-y:auto; border:1px solid #222; padding:8px; background:#111; color:#fff; }
+    .xiangqi-board {
+      display: grid;
+      grid-template-columns: repeat(9, 60px);
+      grid-template-rows: repeat(10, 60px);
+      gap:0;
+      background:#eedcb9;
+      border:4px solid #8b5a2b;
+    }
+    .cell {
+      width:60px; height:60px; box-sizing:border-box;
+      border:1px solid rgba(0,0,0,0.2);
+      text-align:center; line-height:60px; font-size:24px; cursor:pointer;
+      user-select:none;
+    }
+    .cell.selected { outline:3px solid #4caf50; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Cờ tướng — Phòng {{ room_id }}</h1>
+    <p>Xin chào <b>{{ username }}</b></p>
+    <div class="player-role">Vai trò: <b id="role-display">{{ role }}</b></div>
+
+    <div class="layout">
+      <div class="chat-column">
+        <h3>💬 Chat</h3>
+        <div id="chat-box"></div>
+        <div style="margin-top:8px;">
+          <input id="chat-input" type="text" placeholder="Nhập tin nhắn...">
+          <button id="send-chat">Gửi</button>
+        </div>
+      </div>
+
+      <div id="board" class="xiangqi-board">
+        {% for i in range(9*10) %}
+          <div class="cell" data-index="{{ i }}"></div>
+        {% endfor %}
+      </div>
+    </div>
+
+    <br>
+    <a href="{{ url_for('logout') }}">🚪 Đăng xuất</a>
+  </div>
+
+  <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
+<script>
+  const socket = io();
+  const room = "{{ room_id }}";
+  const username = "{{ username }}";
+  const role = "{{ role }}"; // X, O hoặc guest
+  const isSpectator = (role !== "X" && role !== "O");
+  const side = (role === "X") ? "red" : (role === "O") ? "black" : null;
+
+  socket.emit("join_room", { room, username });
+
+  // Bàn cờ 9x10 = 90 ô, index 0..89 (row*9+col)
+  const startPieces = {};
+  // Đen (trên)
+  const blackRow = ["車","馬","象","士","將","士","象","馬","車"];
+  blackRow.forEach((p,c)=> startPieces[c] = p);
+  startPieces[19] = "炮"; startPieces[25] = "炮";
+  [0,2,4,6,8].forEach(col => startPieces[3*9 + col] = "卒");
+  // Đỏ (dưới)
+  const redRow = ["车","马","相","仕","帅","仕","相","马","车"];
+  redRow.forEach((p,c)=> startPieces[9*9 + c] = p);
+  startPieces[7*9 + 1] = "炮"; startPieces[7*9 + 7] = "炮";
+  [6*9 + 0, 6*9 + 2, 6*9 + 4, 6*9 + 6, 6*9 + 8].forEach(colCell => startPieces[colCell] = "兵");
+
+  const cells = Array.from(document.querySelectorAll(".cell"));
+  function placeInitial() {
+    cells.forEach(c => c.textContent = "");
+    for (const [idx, piece] of Object.entries(startPieces)) {
+      const el = document.querySelector(`.cell[data-index="${idx}"]`);
+      if (el) el.textContent = piece;
+    }
+  }
+  placeInitial();
+
+  // Quản lý lượt
+  let currentTurn = "X"; // X (đỏ) đi trước
+  let selected = null;
+
+  function clearSelection() {
+    if (selected !== null) {
+      const prev = document.querySelector(`.cell[data-index="${selected}"]`);
+      if (prev) prev.classList.remove("selected");
+    }
+    selected = null;
+  }
+
+  // click move
+  cells.forEach(cell => {
+    cell.addEventListener("click", () => {
+      if (isSpectator) return;
+      if (role !== currentTurn) return; // không tới lượt
+
+      const idx = parseInt(cell.dataset.index);
+      const content = cell.textContent.trim();
+
+      // chọn quân
+      if (selected === null) {
+        if (!content) return;
+        // kiểm tra chọn đúng quân bên mình
+        const isRedPiece = "车马相仕帅兵".includes(content);
+        const isBlackPiece = "車馬象士將卒炮".includes(content);
+        if ((side === "red" && !isRedPiece) || (side === "black" && !isBlackPiece)) {
+          return;
+        }
+        selected = idx;
+        cell.classList.add("selected");
+        return;
+      }
+
+      // di chuyển
+      const from = selected;
+      const to = idx;
+      const fromEl = document.querySelector(`.cell[data-index="${from}"]`);
+      const toEl   = document.querySelector(`.cell[data-index="${to}"]`);
+      const piece = fromEl.textContent;
+      if (!piece) { clearSelection(); return; }
+
+      // bỏ quân cũ và đặt quân mới
+      toEl.textContent = piece;
+      fromEl.textContent = "";
+      clearSelection();
+
+      // phát move
+      socket.emit("move", { room, index: `${from}-${to}`, role });
+
+      // đổi lượt
+      currentTurn = (currentTurn === "X") ? "O" : "X";
+    });
+  });
+
+  // nhận move từ server
+  socket.on("move", data => {
+    if (!data || !data.index) return;
+    if (typeof data.index === "string" && data.index.includes("-")) {
+      const [fromStr, toStr] = data.index.split("-");
+      const from = parseInt(fromStr), to = parseInt(toStr);
+      const fromEl = document.querySelector(`.cell[data-index="${from}"]`);
+      const toEl = document.querySelector(`.cell[data-index="${to}"]`);
+      if (fromEl && toEl) {
+        toEl.textContent = fromEl.textContent;
+        fromEl.textContent = "";
+      }
+      // cập nhật lượt theo role gửi lên
+      currentTurn = (data.role === "X") ? "O" : "X";
+    }
+  });
+
+  // sync lại bàn cờ
+  socket.on("board_state", moves => {
+    if (!Array.isArray(moves)) return;
+    placeInitial();
+    moves.forEach(m => {
+      if (m.index && m.index.includes("-")) {
+        const [fromStr, toStr] = m.index.split("-");
+        const f = parseInt(fromStr), t = parseInt(toStr);
+        const fe = document.querySelector(`.cell[data-index="${f}"]`);
+        const te = document.querySelector(`.cell[data-index="${t}"]`);
+        if (fe && te) {
+          te.textContent = fe.textContent;
+          fe.textContent = "";
+        }
+      }
+    });
+    // tính lại lượt
+    if (moves.length > 0) {
+      const last = moves[moves.length-1];
+      currentTurn = (last.role === "X") ? "O" : "X";
+    } else {
+      currentTurn = "X";
+    }
+  });
+
+  // chat
+  const chatBox = document.getElementById("chat-box");
+  const chatInput = document.getElementById("chat-input");
+  document.getElementById("send-chat").onclick = () => {
+    const msg = chatInput.value.trim();
+    if (!msg) return;
+    socket.emit("chat", { room, user: username, msg });
+    chatInput.value = "";
+  };
+  chatInput.addEventListener("keypress", e => { if (e.key === "Enter") document.getElementById("send-chat").click(); });
+
+  socket.on("chat", data => {
+    const p = document.createElement("p");
+    p.textContent = (data.user ? data.user : "SYSTEM") + ": " + (data.msg ? data.msg : data);
+    chatBox.appendChild(p);
+    chatBox.scrollTop = chatBox.scrollHeight;
+  });
+</script>
+
+</body>
+</html>

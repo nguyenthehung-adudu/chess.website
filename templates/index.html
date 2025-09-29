@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <title>Chess App</title>
+    <!-- gọi file static/style.css -->
+<link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+    <div class="container">
+        <h1>♟️ Chào mừng đến Chess App</h1>
+        <p>Bạn hãy đăng nhập hoặc đăng ký để bắt đầu chơi cờ.</p>
+        <div class="buttons">
+            <a href="{{ url_for('login') }}" class="btn">Đăng nhập</a>
+            <a href="{{ url_for('register') }}" class="btn btn-secondary">Đăng ký</a>
+        </div>
+    </div>
+</body>
+</html>

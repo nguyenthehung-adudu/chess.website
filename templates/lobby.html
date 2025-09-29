@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <title>Phòng chờ</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+  <div class="container">
+    <h1>♟️ Phòng chờ</h1>
+    <p>Chào, <b>{{ session["username"] }}</b>! Hãy chọn cách chơi:</p>
+
+    <div class="buttons">
+      <a href="{{ url_for('create_room') }}" class="btn">➕ Tạo phòng mới</a>
+      <a href="{{ url_for('join_room_page') }}" class="btn btn-secondary">🔗 Tham gia phòng</a>
+    </div>
+
+    <br>
+    <a href="{{ url_for('logout') }}" class="btn btn-secondary" style="background:#ff4444; box-shadow:0 4px 10px rgba(255,0,0,0.4);">
+      🚪 Đăng xuất
+    </a>
+  </div>
+</body>
+</html>

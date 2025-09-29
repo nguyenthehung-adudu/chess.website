@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <title>Tạo phòng</title>
+  <!-- load đúng css -->
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+  <div class="container">
+    <h1>➕ Tạo phòng mới</h1>
+    <p>Điền thông tin để mở phòng chơi với bạn bè</p>
+
+    <form method="POST" action="{{ url_for('create_room') }}">
+      <input type="text" name="room_id" placeholder="🔑 Mã phòng" required>
+
+      <select name="game_type" required>
+        <option value="" disabled selected>🎮 Chọn game</option>
+        <option value="caro">Caro</option>
+        <option value="chess">Cờ vua</option>
+        <option value="xiangqi">Cờ tướng</option>
+      </select>
+
+      <button type="submit">🚀 Tạo phòng</button>
+    </form>
+
+    <p><a href="{{ url_for('lobby') }}" class="btn btn-secondary">⬅️ Quay lại phòng chờ</a></p>
+  </div>
+</body>
+</html>

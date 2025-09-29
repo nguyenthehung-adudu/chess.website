@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <title>Phòng chơi</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+  <div class="container">
+    <h1>Phòng chơi</h1>
+    <p>Xin chào <b>{{ username }}</b> – Bạn đang ở phòng <b>{{ room_id }}</b></p>
+    <div class="player-role">Bạn là: <b id="role-display">{{ role }}</b></div>
+
+    <div class="game-layout">
+      <!-- Chat -->
+      <div class="chat-area">
+        <h3>💬 Chat</h3>
+        <div id="chat-box"></div>
+        <div class="chat-input">
+          <input id="chat-input" type="text" placeholder="Nhập tin nhắn...">
+          <button id="send-chat">Gửi</button>
+        </div>
+      </div>
+
+      <!-- Bàn cờ -->
+      <div id="board" class="caro-board">
+        {% for i in range(15*15) %}
+          <div class="cell" data-index="{{ i }}"></div>
+        {% endfor %}
+      </div>
+    </div>
+
+    <br>
+    <a href="{{ url_for('logout') }}" class="btn btn-secondary" 
+       style="background:#ff4444; box-shadow:0 4px 10px rgba(255,0,0,0.4);">
+      🚪 Đăng xuất
+    </a>
+  </div>
+
+  <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
+  <script>
+    const socket = io();
+    const room = "{{ room_id }}";
+    const username = "{{ username }}";
+    const myRole = "{{ role }}";  // X hoặc O
+    let myTurn = (myRole === "X"); // X đi trước
+
+    const board = document.getElementById("board");
+    const cells = document.querySelectorAll(".cell");
+    const chatBox = document.getElementById("chat-box");
+    const chatInput = document.getElementById("chat-input");
+    const sendChat = document.getElementById("send-chat");
+
+    // Join room
+    socket.emit("join_room", { room, username });
+
+    // --- Gửi & nhận chat ---
+    sendChat.addEventListener("click", () => {
+      const msg = chatInput.value.trim();
+      if (msg) {
+        socket.emit("chat", { room, user: username, msg });
+        chatInput.value = "";
+      }
+    });
+
+    socket.on("chat", data => {
+      const p = document.createElement("p");
+      p.textContent = data.user + ": " + data.msg;
+      chatBox.appendChild(p);
+      chatBox.scrollTop = chatBox.scrollHeight;
+    });
+
+    // --- Đi nước cờ ---
+    cells.forEach(cell => {
+      cell.addEventListener("click", () => {
+        if (myTurn && cell.textContent === "") {
+          cell.textContent = myRole;
+          myTurn = false;
+          socket.emit("move", { room, index: cell.dataset.index, role: myRole });
+          if (checkWin(myRole)) {
+            alert("🎉 Người chơi " + myRole + " thắng!");
+            socket.emit("game_over", { room, winner: myRole });
+          }
+        }
+      });
+    });
+
+    // --- Nhận nước cờ đối thủ ---
+    socket.on("move", data => {
+      const cell = document.querySelector(`.cell[data-index="${data.index}"]`);
+      if (cell && cell.textContent === "") {
+        cell.textContent = data.role;
+        if (data.role !== myRole) {
+          myTurn = true;
+        }
+        if (checkWin(data.role)) {
+          alert("🎉 Người chơi " + data.role + " thắng!");
+        }
+      }
+    });
+
+    // --- Hàm kiểm tra thắng ---
+    function checkWin(player) {
+      const size = 15;
+      const arr = Array.from(cells).map(c => c.textContent);
+
+      function get(r, c) {
+        return arr[r * size + c];
+      }
+
+      for (let r = 0; r < size; r++) {
+        for (let c = 0; c < size; c++) {
+          if (get(r, c) !== player) continue;
+
+          // ngang
+          if (c <= size - 5 && [...Array(5)].every((_, i) => get(r, c+i) === player)) return true;
+          // dọc
+          if (r <= size - 5 && [...Array(5)].every((_, i) => get(r+i, c) === player)) return true;
+          // chéo xuống
+          if (r <= size - 5 && c <= size - 5 && [...Array(5)].every((_, i) => get(r+i, c+i) === player)) return true;
+          // chéo lên
+          if (r >= 4 && c <= size - 5 && [...Array(5)].every((_, i) => get(r-i, c+i) === player)) return true;
+        }
+      }
+      return false;
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,292 @@
+  <!DOCTYPE html>
+  <html lang="vi">
+  <head>
+    <meta charset="UTF-8">
+    <title>Cờ vua — Phòng {{ room_id }}</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+  </head>
+  <body>
+    <div class="container">
+      <h1>Cờ vua — Phòng {{ room_id }}</h1>
+      <p>Xin chào <b>{{ username }}</b></p>
+      <div class="player-role">Vai trò: <b id="role-display">{{ role }}</b></div>
+
+      <div class="game-layout">
+        <!-- Chat -->
+        <div class="chat-area">
+          <h3>💬 Chat</h3>
+          <div id="chat-box"></div>
+          <div class="chat-input">
+            <input id="chat-input" type="text" placeholder="Nhập tin nhắn...">
+            <button id="send-chat">Gửi</button>
+          </div>
+        </div>
+
+        <!-- Bàn cờ vua -->
+        <div id="chess-board" class="chess-board">
+          {% for row in range(8) %}
+            {% for col in range(8) %}
+              {% set color = 'dark' if (row + col) % 2 == 0 else 'light' %}
+              <div class="chess-cell {{ color }}" data-row="{{ row }}" data-col="{{ col }}"></div>
+            {% endfor %}
+          {% endfor %}
+        </div>
+      </div>
+
+      <br>
+      <a href="{{ url_for('logout') }}" class="btn btn-secondary">🚪 Đăng xuất</a>
+    </div>
+
+  <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
+  <script>
+  document.addEventListener("DOMContentLoaded", () => {
+    const socket = io();
+    const room = "{{ room_id }}";
+    const username = "{{ username }}";
+    const myRole = ("{{ role }}" || "").trim();
+    let myTurn = (myRole === "Trắng"); // nếu muốn cho Đen đi trước -> đổi thành (myRole === "Đen")
+
+    console.log("INIT", { room, username, myRole, myTurn });
+
+    const chatBox = document.getElementById("chat-box");
+    const chatInput = document.getElementById("chat-input");
+    const sendChat = document.getElementById("send-chat");
+    const cells = Array.from(document.querySelectorAll(".chess-cell"));
+
+    const pieces = {
+      "Trắng": ["♖","♘","♗","♕","♔","♗","♘","♖","♙"],
+      "Đen":   ["♜","♞","♝","♛","♚","♝","♞","♜","♟"]
+    };
+
+    function idx(row, col) { return row * 8 + col; }
+    // Thay getCell bằng querySelector để tránh phụ thuộc vào thứ tự mảng 'cells'
+    function getCell(row, col) {
+      return document.querySelector(`.chess-cell[data-row="${row}"][data-col="${col}"]`);
+    }
+    function normOwner(s){ return s ? s.trim() : null; }
+
+    function putPiece(cell, piece, owner) {
+      if (!cell) { console.warn("putPiece: missing cell", { piece, owner }); return; }
+      cell.textContent = piece;
+      cell.dataset.piece = piece;
+      cell.dataset.owner = owner;
+      // giữ nguyên data-row / data-col
+      cell.style.color = (owner === "Trắng" ? "#fff" : "#000");
+    }
+
+    function clearCell(cell) {
+      if (!cell) return;
+      cell.textContent = "";
+      delete cell.dataset.piece;
+      delete cell.dataset.owner;
+      // KHÔNG xóa data-row / data-col
+    }
+
+    function initBoard() {
+      cells.forEach(cell => clearCell(cell));
+      for (let i = 0; i < 8; i++) {
+        putPiece(getCell(0, i), pieces["Đen"][i], "Đen");
+        putPiece(getCell(1, i), pieces["Đen"][8], "Đen");
+        putPiece(getCell(6, i), pieces["Trắng"][8], "Trắng");
+        putPiece(getCell(7, i), pieces["Trắng"][i], "Trắng");
+      }
+    }
+    initBoard();
+
+    // --- Join room
+    socket.emit("join_room", { room, username });
+
+    // --- Chat
+    sendChat.addEventListener("click", () => {
+      const msg = chatInput.value.trim();
+      if (msg) {
+        socket.emit("chat", { room, user: username, msg });
+        chatInput.value = "";
+      }
+    });
+
+    socket.on("chat", data => {
+      const p = document.createElement("p");
+      p.textContent = data.user + ": " + data.msg;
+      chatBox.appendChild(p);
+      chatBox.scrollTop = chatBox.scrollHeight;
+    });
+
+    // --- Sync moves cho người mới
+    socket.on("board_state", moves => {
+      console.log("board_state received:", moves);
+      if (!Array.isArray(moves) || moves.length === 0) {
+        console.log("board_state: no moves array or empty -> skipping");
+        return;
+      }
+      initBoard();
+      moves.forEach(move => {
+        const fromCell = getCell(move.from.row, move.from.col);
+        const toCell = getCell(move.to.row, move.to.col);
+        putPiece(toCell, move.piece, move.owner);
+        clearCell(fromCell);
+      });
+      myTurn = (moves.length % 2 === 0 && myRole === "Trắng") || (moves.length % 2 === 1 && myRole === "Đen");
+      console.log("after board_state, myTurn =", myTurn);
+    });
+
+    function isPathClear(fromRow, fromCol, toRow, toCol) {
+      const dr = toRow - fromRow;
+      const dc = toCol - fromCol;
+      const stepR = dr === 0 ? 0 : (dr > 0 ? 1 : -1);
+      const stepC = dc === 0 ? 0 : (dc > 0 ? 1 : -1);
+      if (dr === 0 && dc === 0) return false;
+      // knight shortcut
+      if (Math.abs(dr) === 2 && Math.abs(dc) === 1) return true;
+      if (Math.abs(dr) === 1 && Math.abs(dc) === 2) return true;
+      let r = fromRow + stepR;
+      let c = fromCol + stepC;
+      while (!(r === toRow && c === toCol)) {
+        const mid = getCell(r, c);
+        if (mid && mid.dataset.piece) return false;
+        r += stepR;
+        c += stepC;
+      }
+      return true;
+    }
+
+    function isValidMove(piece, fromRow, fromCol, toRow, toCol, targetOwner) {
+      const dr = toRow - fromRow;
+      const dc = toCol - fromCol;
+      if (targetOwner && targetOwner === normOwner(myRole)) return false;
+      switch (piece) {
+        case "♙":
+          if (dr === -1 && Math.abs(dc) === 1 && targetOwner === "Đen") return true;
+          if (dr === -1 && dc === 0 && !targetOwner) return true;
+          if (fromRow === 6 && dr === -2 && dc === 0) return !getCell(5, fromCol).dataset.piece;
+          return false;
+        case "♟":
+          if (dr === 1 && Math.abs(dc) === 1 && targetOwner === "Trắng") return true;
+          if (dr === 1 && dc === 0 && !targetOwner) return true;
+          if (fromRow === 1 && dr === 2 && dc === 0) return !getCell(2, fromCol).dataset.piece;
+          return false;
+        case "♖": case "♜":
+          if (!(dr === 0 || dc === 0)) return false;
+          return isPathClear(fromRow, fromCol, toRow, toCol);
+        case "♘": case "♞":
+          return (Math.abs(dr) === 2 && Math.abs(dc) === 1) || (Math.abs(dr) === 1 && Math.abs(dc) === 2);
+        case "♗": case "♝":
+          if (Math.abs(dr) !== Math.abs(dc)) return false;
+          return isPathClear(fromRow, fromCol, toRow, toCol);
+        case "♕": case "♛":
+          if (!(dr === 0 || dc === 0 || Math.abs(dr) === Math.abs(dc))) return false;
+          return isPathClear(fromRow, fromCol, toRow, toCol);
+        case "♔": case "♚":
+          return Math.abs(dr) <= 1 && Math.abs(dc) <= 1;
+      }
+      return false;
+    }
+
+    let selected = null;
+    function clearSelection() {
+      if (selected) {
+        selected.style.outline = "";
+        selected = null;
+      }
+    }
+
+    cells.forEach(cell => {
+      cell.addEventListener("click", () => {
+        console.log("CLICK", {
+          row: cell.dataset.row,
+          col: cell.dataset.col,
+          piece: cell.dataset.piece,
+          owner: cell.dataset.owner,
+          myTurn
+        });
+
+        if (!myTurn) {
+          console.log("Not your turn -> click ignored");
+          return;
+        }
+
+        if (!selected) {
+          if (cell.dataset.piece && normOwner(cell.dataset.owner) === normOwner(myRole)) {
+            selected = cell;
+            selected.style.outline = "3px solid yellow";
+            console.log("Selected piece:", { row: selected.dataset.row, col: selected.dataset.col, piece: selected.dataset.piece });
+          } else {
+            console.log("No selectable piece here (either empty or enemy)");
+          }
+          return;
+        }
+
+        if (cell === selected) {
+          clearSelection();
+          return;
+        }
+
+        const fromRow = parseInt(selected.dataset.row, 10);
+        const fromCol = parseInt(selected.dataset.col, 10);
+        const toRow = parseInt(cell.dataset.row, 10);
+        const toCol = parseInt(cell.dataset.col, 10);
+
+        if (Number.isNaN(fromRow) || Number.isNaN(fromCol) || Number.isNaN(toRow) || Number.isNaN(toCol)) {
+          console.error("Invalid coordinates on selected or clicked cell", { selected, cell });
+          clearSelection();
+          return;
+        }
+
+        const piece = selected.dataset.piece;
+        const targetOwner = cell.dataset.owner ? cell.dataset.owner : null;
+
+        console.log("TRY MOVE", { piece, fromRow, fromCol, toRow, toCol, targetOwner });
+
+        if (isValidMove(piece, fromRow, fromCol, toRow, toCol, targetOwner)) {
+          if (cell.dataset.piece === "♔" || cell.dataset.piece === "♚") {
+            alert("🎉 " + myRole + " đã thắng!");
+          }
+
+          const originalOwner = selected.dataset.owner;
+          putPiece(cell, piece, originalOwner);
+          clearCell(selected);
+          clearSelection();
+
+          socket.emit("move", {
+            room,
+            from: { row: fromRow, col: fromCol },
+            to: { row: toRow, col: toCol },
+            piece,
+            owner: originalOwner
+          });
+
+          myTurn = false;
+          console.log("Move emitted, now myTurn =", myTurn);
+        } else {
+          console.log("Invalid move by rules");
+          clearSelection();
+        }
+      });
+    });
+
+    socket.on("move", data => {
+      console.log("move received:", data);
+      const fromCell = getCell(data.from.row, data.from.col);
+      const toCell = getCell(data.to.row, data.to.col);
+      if (fromCell && toCell) {
+        if (toCell.dataset.piece === "♔" || toCell.dataset.piece === "♚") {
+          alert("😢 Bạn đã thua!");
+        }
+        putPiece(toCell, data.piece, data.owner);
+        clearCell(fromCell);
+        myTurn = (normOwner(data.owner) !== normOwner(myRole));
+        console.log("after move, myTurn =", myTurn);
+      } else {
+        console.warn("move handler: couldn't find from/to cells", data);
+      }
+    });
+
+    const roleDisplay = document.getElementById("role-display");
+    if (roleDisplay) roleDisplay.textContent = myRole;
+  });
+  </script>
+                                                      
+
+
+  </body>
+  </html>

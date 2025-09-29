@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <title>Tham gia phòng</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+  <div class="container">
+    <h1>🔗 Tham gia phòng</h1>
+    <form method="POST">
+      <label for="room_id">Nhập ID phòng:</label><br>
+      <input type="text" id="room_id" name="room_id" required>
+      <br><br>
+      <button type="submit" class="btn">Vào phòng</button>
+    </form>
+    <br>
+    <a href="{{ url_for('lobby') }}" class="btn btn-secondary">⬅️ Quay lại phòng chờ</a>
+  </div>
+</body>
+</html>
